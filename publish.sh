@@ -115,9 +115,38 @@ fi
 git push -q -u origin main
 
 say "Venter på HACS-validering (validate.yml)"
-sleep 8
-RUN_ID="$(gh run list -R "$FULL" --workflow validate.yml --branch main --limit 1 --json databaseId -q '.[0].databaseId')"
-[ -n "$RUN_ID" ] || die "Fandt ingen kørsel af validate.yml – tjek fanen Actions"
+SHA="$(git rev-parse HEAD)"
+
+# Workflow-filen skal ligge i repoet (mappen .github skjules af Finder og kan gå tabt ved udpakning)
+gh api "repos/$FULL/contents/.github/workflows/validate.yml" >/dev/null 2>&1 \
+  || die ".github/workflows/validate.yml mangler i repoet. Tjek at mappen .github er med (ls -la) og kør igen."
+
+# Actions skal være slået til
+[ "$(gh api "repos/$FULL/actions/permissions" -q .enabled 2>/dev/null)" = "true" ] \
+  || die "GitHub Actions er slået fra: Settings → Actions → General → Allow all actions"
+
+find_run() {
+  gh run list -R "$FULL" --workflow validate.yml --limit 20 --json databaseId,headSha \
+    -q ".[] | select(.headSha==\"$SHA\") | .databaseId" 2>/dev/null | head -1
+}
+
+RUN_ID=""
+DISPATCHED=""
+i=0
+while [ $i -lt 36 ]; do   # op til 3 minutter
+  RUN_ID="$(find_run)"
+  [ -n "$RUN_ID" ] && break
+  # Ingen kørsel efter 30 sek. (fx intet nyt at pushe): start den manuelt
+  if [ $i -eq 6 ] && [ -z "$DISPATCHED" ]; then
+    echo "Ingen automatisk kørsel – starter validate.yml manuelt."
+    gh workflow run validate.yml -R "$FULL" --ref main >/dev/null 2>&1 && DISPATCHED=1
+  fi
+  printf '.'
+  sleep 5
+  i=$((i + 1))
+done
+echo
+[ -n "$RUN_ID" ] || die "Fandt ingen kørsel af validate.yml for $SHA – se https://github.com/$FULL/actions"
 gh run watch "$RUN_ID" -R "$FULL" --exit-status || die "HACS-valideringen fejlede – se: gh run view $RUN_ID -R $FULL --log-failed"
 
 say "Opretter release $TAG"
