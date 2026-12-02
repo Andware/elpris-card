@@ -1,0 +1,29 @@
+<!doctype html><html><head><meta charset="utf-8">
+<style>
+ body{font-family:Roboto,system-ui,sans-serif;background:#f3f3f3;margin:0;padding:20px;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:16px;
+ --primary-text-color:#212121;--secondary-text-color:#727272;--divider-color:#e0e0e0;--primary-color:#03a9f4;--card-background-color:#fff}
+ body.dark{background:#111;--primary-text-color:#e1e1e1;--secondary-text-color:#9b9b9b;--divider-color:#333;--card-background-color:#1c1c1c}
+ ha-card{display:block;background:var(--card-background-color);border-radius:12px;box-shadow:0 1px 3px rgba(0,0,0,.15)}
+</style>
+<script>
+ const p=new URLSearchParams(location.search);
+ const fake=new Date(p.get('now')||'2026-10-24T16:50:00+02:00').getTime(); const off=fake-Date.now();
+ const _now=Date.now; Date.now=()=>_now()+off;
+ if(p.get('dark')) document.addEventListener('DOMContentLoaded',()=>document.body.classList.add('dark'));
+</script>
+<script src="states.js"></script>
+<script>
+ // ?fc=1 simulerer formiddag før kl. 13: ingen morgendagspriser, forecast flyttet 2 døgn tilbage
+ if(p.get('fc')){ for(const st of Object.values(DEMO_STATES)){ const a=st.attributes; a.tomorrow_valid=false; a.raw_tomorrow=[];
+   if(a.forecast) a.forecast=a.forecast.map(f=>({...f,hour:new Date(new Date(f.hour).getTime()-48*3600e3).toISOString()})); } }
+ if(p.get('style')) window.FC_STYLE=p.get('style');
+</script>
+<script src="../dist/elpris-card.js"></script>
+</head><body>
+<script>
+ const hass={states:DEMO_STATES,config:{time_zone:'Europe/Copenhagen'}};
+ const base={entity_with_tax:'sensor.energidatamedafgifter',entity_without_tax:'sensor.energidatudenafgifter'};
+ const cfgs=(p.get('h')||'36').split(',').map(h=>({...base,hours:Number(h)}));
+ cfgs.push({...base,title:'36 t · timer',hours:36,resolution:'hour'});
+ for(const c of cfgs){ if(window.FC_STYLE) c.forecast_style=window.FC_STYLE; const el=document.createElement('elpris-card');el.setConfig(c);document.body.appendChild(el);el.hass=hass;}
+</script></body></html>

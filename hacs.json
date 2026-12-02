@@ -1,0 +1,7 @@
+{
+  "name": "Elpris Card",
+  "filename": "elpris-card.js",
+  "render_readme": true,
+  "country": "DK",
+  "homeassistant": "2024.8.0"
+}
