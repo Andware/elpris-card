@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.5.1
+- Sikkerhed: `title` og entity-id'er escapes, før de indsættes i HTML (forhindrer script-injektion via en delt dashboard-konfiguration)
+- `cheapest_hours`, `decimals` og `chart_height` tvinges til heltal inden for gyldige grænser i `setConfig`; rå konfigurationsværdier indsættes aldrig i HTML
+- Ugyldig `decimals` eller tidszone får ikke længere kortet til at gå ned
+
 ## 1.5.0
 - Ny periode: **36 timer** (`hours: 36` og knap i kortet)
 - Tider der ikke er i dag vises med ugedag (laveste/højeste, billigste blok, tooltip og forecast-note)

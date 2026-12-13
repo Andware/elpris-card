@@ -3,7 +3,7 @@
  * https://github.com/Andware/elpris-card
  * MIT License
  */
-const CARD_VERSION = "1.5.0";
+const CARD_VERSION = "1.5.1";
 const HOUR_OPTIONS = [12, 24, 36];
 const HOUR = 3600000;
 
@@ -28,6 +28,16 @@ const DEFAULTS = {
 };
 
 const num = (v) => (v === "" || v == null || isNaN(Number(v)) ? null : Number(v));
+
+// Alle strenge fra konfigurationen skal escapes, før de indsættes i innerHTML
+const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (ch) => ESC[ch]);
+
+// Heltal inden for [min, max]; ugyldige værdier giver fallback
+const int = (v, min, max, fallback) => {
+  const n = num(v);
+  return n == null ? fallback : Math.min(Math.max(Math.round(n), min), max);
+};
 
 let TZ; // sættes fra hass.config.time_zone, så tider vises i HA's tidszone
 const fmtCache = {};
@@ -81,7 +91,12 @@ class ElprisCard extends HTMLElement {
     }
     const hours = Number(config.hours ?? DEFAULTS.hours);
     if (!HOUR_OPTIONS.includes(hours)) throw new Error(`hours skal være ${HOUR_OPTIONS.join(", ")}`);
-    this._config = { ...DEFAULTS, ...config, hours };
+    const merged = { ...DEFAULTS, ...config, hours };
+    // Numeriske options tvinges til tal her, så rå konfigurationsværdier aldrig når HTML'en
+    merged.cheapest_hours = int(merged.cheapest_hours, 0, 24, DEFAULTS.cheapest_hours);
+    merged.decimals = int(merged.decimals, 0, 4, DEFAULTS.decimals);
+    merged.chart_height = int(merged.chart_height, 100, 400, DEFAULTS.chart_height);
+    this._config = merged;
     this._mode = this._config.price_mode;
     this._hours = hours;
     this._lastKey = "";
@@ -90,7 +105,12 @@ class ElprisCard extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
-    TZ = hass.config?.time_zone || undefined;
+    const tz = hass.config?.time_zone;
+    try {
+      TZ = tz ? new Intl.DateTimeFormat("da-DK", { timeZone: tz }).resolvedOptions().timeZone : undefined;
+    } catch (e) {
+      TZ = undefined;
+    }
     const c = this._config;
     if (!c) return;
     const key = [c.entity_with_tax, c.entity_without_tax]
@@ -202,7 +222,7 @@ class ElprisCard extends HTMLElement {
   }
 
   _cheapestBlock(win, step) {
-    const hrs = Number(this._config.cheapest_hours) || 0;
+    const hrs = this._config.cheapest_hours; // allerede heltal 0–24 (setConfig)
     const n = Math.round((hrs * HOUR) / step);
     if (!n || n > win.length) return null;
     let best = null;
@@ -217,7 +237,10 @@ class ElprisCard extends HTMLElement {
         if (!best || avg < best.avg) best = { from: win[i - n + 1].t, to: win[i].t + step, avg, i0: i - n + 1, i1: i };
       }
     }
-    if (best) best.fc = win.slice(best.i0, best.i1 + 1).some((x) => x.f);
+    if (best) {
+      best.fc = win.slice(best.i0, best.i1 + 1).some((x) => x.f);
+      best.hours = hrs;
+    }
     return best;
   }
 
@@ -226,7 +249,7 @@ class ElprisCard extends HTMLElement {
   _fmt(p, withUnit = true) {
     const ore = this._config.unit === "ore";
     const v = ore ? p * 100 : p;
-    const d = ore ? 0 : Number(this._config.decimals);
+    const d = ore ? 0 : this._config.decimals;
     const s = v.toLocaleString("da-DK", { minimumFractionDigits: d, maximumFractionDigits: d });
     return withUnit ? `${s} ${ore ? "øre" : "kr."}` : s;
   }
@@ -323,12 +346,12 @@ class ElprisCard extends HTMLElement {
       : "";
 
     const header = `<div class="header">
-        <div class="title">${c.title ?? ""}<span class="sub">${effMode === "with" ? "inkl. afgifter" : "ekskl. afgifter"} · ${this._hours} timer</span></div>
+        <div class="title">${esc(c.title)}<span class="sub">${effMode === "with" ? "inkl. afgifter" : "ekskl. afgifter"} · ${this._hours} timer</span></div>
         ${controls}
       </div>`;
 
     if (!stateObj) {
-      root.innerHTML = `<style>${STYLE}</style><ha-card>${header}<div class="msg warn">Entity ikke fundet: ${entityId}</div></ha-card>`;
+      root.innerHTML = `<style>${STYLE}</style><ha-card>${header}<div class="msg warn">Entity ikke fundet: ${esc(entityId)}</div></ha-card>`;
       this._bind();
       return;
     }
@@ -336,7 +359,7 @@ class ElprisCard extends HTMLElement {
     const { pts, step, hasForecast } = this._series(stateObj);
     const { win, curPoint, complete } = this._window(pts, step);
     if (!win.length) {
-      root.innerHTML = `<style>${STYLE}</style><ha-card>${header}<div class="msg warn">Ingen prisdata (raw_today/raw_tomorrow) på ${entityId}</div></ha-card>`;
+      root.innerHTML = `<style>${STYLE}</style><ha-card>${header}<div class="msg warn">Ingen prisdata (raw_today/raw_tomorrow) på ${esc(entityId)}</div></ha-card>`;
       this._bind();
       return;
     }
@@ -397,7 +420,7 @@ class ElprisCard extends HTMLElement {
         </div>
         <div class="chart">${chart}<div class="tip" hidden></div></div>
         ${this._legend(fcPts.length > 0)}
-        ${cheap ? `<div class="cheap"><span class="badge"></span>Billigste ${c.cheapest_hours} t: <b>${fmtWhen(cheap.from)}–${fmtTime(cheap.to)}</b> · gns. ${cheap.fc ? "≈ " : ""}${this._fmt(cheap.avg)}${cheap.fc ? " <em>(forecast)</em>" : ""}</div>` : ""}
+        ${cheap ? `<div class="cheap"><span class="badge"></span>Billigste ${cheap.hours} t: <b>${fmtWhen(cheap.from)}–${fmtTime(cheap.to)}</b> · gns. ${cheap.fc ? "≈ " : ""}${this._fmt(cheap.avg)}${cheap.fc ? " <em>(forecast)</em>" : ""}</div>` : ""}
         ${missing}
       </ha-card>`;
 
